@@ -1,10 +1,10 @@
 {
   "name": "driftdiff",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "git diff for LLM model upgrades — catch cost, latency, verbosity, tool-call, JSON schema, and refusal regressions before you ship. Zero dependencies.",
   "type": "module",
   "bin": {
-    "driftdiff": "./bin/driftdiff.mjs"
+    "driftdiff": "bin/driftdiff.mjs"
   },
   "exports": {
     ".": "./src/metrics.mjs",
