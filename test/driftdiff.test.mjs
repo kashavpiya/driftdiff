@@ -165,7 +165,9 @@ test('CLI --demo --json and --html work end-to-end', async () => {
     assert.ok(helpOut.includes('Usage:'));
 
     const verOut = execFileSync(process.execPath, [BIN, '--version'], { encoding: 'utf8' });
-    assert.equal(verOut.trim(), '0.1.0');
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    assert.equal(verOut.trim(), pkg.version);
+    assert.equal(parsed.meta.version, pkg.version);
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }

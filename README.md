@@ -7,17 +7,11 @@
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-blue)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Zero-dependency Node 20+ CLI that compares a baseline model against a candidate model across your real prompts or recorded JSONL traces — catching silent regressions in **cost**, **latency**, **verbosity**, **tool calling**, **JSON/schema compliance**, and **refusal/hedging drift** before you ship.
+Compare two models on the same prompts or replay recorded JSONL traces. See changes in cost, latency, output length, tool calls, JSON validity, required keys and refusal phrases. Runs on Node 20+ with no runtime dependencies.
 
-```bash
-node bin/driftdiff.mjs --demo
-```
+## Example from a four-prompt run with `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`
 
----
-
-## Real Catch: `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`
-
-On a 4-prompt live smoke test run with `driftdiff`, upgrading to `gemini-3.5-flash-lite` looked faster on paper — **31.8% lower p50 latency** — until `driftdiff` flagged a **breaking JSON shape change** and a **+59.6% verbosity jump**:
+The candidate had **31.8% lower median latency** and used **59.6% more output tokens**. One response changed shape. These numbers describe a single small run and can vary between requests.
 
 ```text
 driftdiff v0.1.0 — LLM Model Upgrade Diff
@@ -43,46 +37,18 @@ driftdiff v0.1.0 — LLM Model Upgrade Diff
 
 Valid JSON passed `JSON.parse()` — but downstream code reading `res.name` would break silently because the candidate wrapped the object in an array.
 
-### Second Live Check: `openai:gpt-5.4-mini` → `openai:gpt-5.4-nano`
+Two other runs on the same four prompts had no major or breaking changes.
 
-On the same 4-prompt suite, downgrading to `gpt-5.4-nano` passed cleanly across the board:
+| Baseline → candidate | Median latency | Average output tokens | Minor changes |
+| --- | --- | --- | --- |
+| GPT-5.4 mini → GPT-5.4 nano | 1332 → 1214.5 ms | 11.5 → 12.5 | 0 |
+| Claude Sonnet 4.6 → Claude Haiku 4.5 | 1742.5 → 614.5 ms | 64.3 → 29 | 1 |
 
-- **Latency p50**: `1332ms → 1214.5ms` (**-8.8%**)
-- **Latency p95**: `2085.5ms → 1692.9ms` (**-18.8%**)
-- **Avg output tokens**: `11.5 → 12.5` (**+8.7%**)
-- **JSON validity**: `100% → 100%` (`0` broken, `0` key misses)
-- **Result**: `PASS` — `0` breaking · `0` major · `0` minor · `4` clean
+## Privacy
 
-### Third Live Check: `anthropic:claude-sonnet-4-6` → `anthropic:claude-haiku-4-5-20251001`
+Local trace comparisons and the demo run offline. Live requests send your prompts, system instructions and tools to the selected provider and may incur charges.
 
-On the same 4-prompt suite, Haiku 4.5 was dramatically faster and far less verbose with zero breaking regressions:
-
-- **Latency p50**: `1742.5ms → 614.5ms` (**-64.7%**)
-- **Latency p95**: `1949.9ms → 744.7ms` (**-61.8%**)
-- **Avg output tokens**: `64.3 → 29` (**-54.9%**)
-- **JSON validity**: `100% → 100%` (`0` broken, `0` key misses)
-- **Result**: `PASS` — `0` breaking · `0` major · `1` minor (`ext-1`: Sonnet wrapped the JSON in explanatory prose while Haiku returned just the JSON block)
-
----
-
-## Why driftdiff?
-
-Every few weeks a new model ships promising lower cost or higher intelligence. Switching model IDs blindly can silently break JSON parsers, inflate output verbosity (erasing token savings), trigger extra tool calls, or start refusing benign requests.
-
-`driftdiff` gives you one crisp, reproducible command for every model-launch day:
-
-- **Cost delta** per 10k requests + monthly traffic projection (`--monthly-requests`)
-- **Latency delta** at p50 and p95
-- **Verbosity delta** in average output tokens
-- **Tool-call drift** (added, dropped, and extra tool calls)
-- **JSON validity & expected-key compliance** (supports dot-paths)
-- **Refusal & hedging rate drift**
-- **Lexical similarity** and per-prompt severity (`none`, `minor`, `major`, `breaking`)
-- **Self-contained interactive dark-theme HTML report** (`--html`) with severity filters and side-by-side diffs
-- **CI-ready** with `--fail-on-regression` and `--json`
-- **Agent-ready** companion [`SKILL.md`](SKILL.md) for coding agents
-
-Zero runtime dependencies. Pure Node 20+ ESM.
+**Reports include prompts and responses by default.** Use `--redact` for shared terminal logs, JSON and HTML. It replaces identifiers, model labels, tags, text, tool names, key names and detailed reasons. Metrics and row order remain visible. Inspect artifacts before sharing. Redaction does not change live requests or input files. See [SECURITY.md](SECURITY.md).
 
 ## Quickstart
 
@@ -126,7 +92,14 @@ node bin/driftdiff.mjs \
 | Anthropic | `anthropic:<model>` | `ANTHROPIC_API_KEY` |
 | Gemini | `gemini:<model>` | `GEMINI_API_KEY` |
 
+Live requests accept a provider-native `tools` array. Use matching formats for each provider. The runner records tool calls without executing them. For different tool formats, capture separate traces and compare them offline.
+
 ## Trace JSONL Format
+
+Give each record a unique string or numeric ID and use the same ID set on both sides. If both files omit IDs entirely, records match by position. Both files must be nonempty. Files and results are held in memory, so split large datasets into matching batches.
+
+JSON checks accept raw or fenced JSON and test required paths such as `customer.name`. They do not validate types or a full JSON Schema. Refusal and hedging checks use phrase matching. Supply `cost_usd` for reliable projections because unknown model prices can fall back to zero.
+
 
 Each line is a JSON object:
 
@@ -149,7 +122,7 @@ Each line is a JSON object:
 
 ## CI / GitHub Actions Workflow
 
-Gate model-bump PRs automatically with minimal permissions:
+This example assumes a checkout containing the CLI and both trace files. Use anonymized traces in public repositories.
 
 ```yaml
 name: Model Upgrade Diff
@@ -177,7 +150,7 @@ jobs:
           node bin/driftdiff.mjs \
             --baseline traces/baseline.jsonl \
             --candidate traces/candidate.jsonl \
-            --html driftdiff-report.html \
+            --redact --html driftdiff-report.html \
             --fail-on-regression
       - uses: actions/upload-artifact@v4
         if: always()
@@ -185,13 +158,6 @@ jobs:
           name: driftdiff-report
           path: driftdiff-report.html
 ```
-
-## Recurring Model-Launch Workflow
-
-1. Freeze a `prompts.jsonl` of your 20–100 highest-value production prompts (JSON extraction, tool calls, RAG, edge cases).
-2. Snapshot your current production model once into `traces/baseline.jsonl`.
-3. Whenever a new model drops, run `driftdiff` against `traces/baseline.jsonl` to get an immediate cost/latency/regression diff and shareable HTML report.
-4. Only swap the model ID after reviewing any `breaking` or `major` items.
 
 ## CLI Reference
 
@@ -202,6 +168,8 @@ jobs:
 | `--prompts <file.jsonl>` | Prompt set JSONL (required for live runs) |
 | `--monthly-requests <num>` | Monthly traffic projection (default: `100000`) |
 | `--html <path>` | Write self-contained interactive HTML report |
+| `--redact` | Mask trace text and identifiers in all report formats |
+| `--timeout-ms <ms>` | Per-request live timeout in milliseconds (default 60000) |
 | `--json` | Emit machine-readable JSON to stdout |
 | `--fail-on-regression` | Exit `1` on `major` or `breaking` regressions |
 | `--demo` | Run built-in example comparison |
@@ -213,15 +181,7 @@ jobs:
 
 - `0` — Success (no `major`/`breaking` regression, or `--fail-on-regression` not set)
 - `1` — Regression detected with `--fail-on-regression`
-- `2` — Runtime / CLI argument error
-
-## Security Design
-
-- **Zero dependencies** — no third-party runtime supply chain.
-- **No shell execution** — zero `exec` / `execSync` / `eval` calls anywhere.
-- **XSS-safe HTML reports** — all prompts, model outputs, tool names, and diff snippets are entity-escaped before rendering.
-- **Validated model specs** — provider names are allow-listed and model identifiers are checked strictly.
-- **Header-based auth** — API keys are sent via HTTP headers (`Authorization` / `x-api-key` / `x-goog-api-key`), never in query URLs.
+- `2` — Invalid input, incomplete comparison or runtime error, even without `--fail-on-regression`
 
 ## Contributing & Development
 
@@ -230,10 +190,6 @@ npm test
 ```
 
 PRs welcome for additional provider adapters, JSON schema validators, and anonymized model-upgrade case studies.
-
-## Prior Art & Inspiration
-
-`driftdiff` is original, zero-dependency code written from scratch. Its UX is inspired by `git diff` and the recurring need for a fast, zero-config alternative to heavy LLM evaluation platforms whenever a new model snapshot drops.
 
 ## License
 

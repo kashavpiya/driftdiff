@@ -52,8 +52,8 @@ export async function loadJsonl(filePath) {
         throw new Error('Each JSONL line must be a JSON object');
       }
       records.push(parsed);
-    } catch (err) {
-      throw new Error(`Invalid JSONL at ${filePath}:${i + 1}: ${err.message}`);
+    } catch {
+      throw new Error(`Invalid JSONL at ${filePath}:${i + 1}. Expected a JSON object.`);
     }
   }
   return records;
@@ -73,7 +73,7 @@ function getApiKey(provider, env = process.env) {
   return value;
 }
 
-async function callOpenAI(model, item, apiKey, fetchImpl) {
+async function callOpenAI(model, item, apiKey, request) {
   const messages = [];
   if (item.system) messages.push({ role: 'system', content: item.system });
   messages.push({ role: 'user', content: item.prompt });
@@ -86,23 +86,10 @@ async function callOpenAI(model, item, apiKey, fetchImpl) {
     body.tools = item.tools;
   }
 
-  const start = performance.now();
-  const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
+  const { data, latencyMs } = await request('https://api.openai.com/v1/chat/completions', body, {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
   });
-  const latencyMs = Math.round(performance.now() - start);
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`OpenAI API error (${res.status}): ${text.slice(0, 300)}`);
-  }
-
-  const data = await res.json();
   const msg = data.choices?.[0]?.message ?? {};
   const inputTokens = data.usage?.prompt_tokens ?? 0;
   const outputTokens = data.usage?.completion_tokens ?? 0;
@@ -120,7 +107,7 @@ async function callOpenAI(model, item, apiKey, fetchImpl) {
   };
 }
 
-async function callAnthropic(model, item, apiKey, fetchImpl) {
+async function callAnthropic(model, item, apiKey, request) {
   const body = {
     model,
     max_tokens: item.max_tokens ?? 1024,
@@ -131,24 +118,11 @@ async function callAnthropic(model, item, apiKey, fetchImpl) {
     body.tools = item.tools;
   }
 
-  const start = performance.now();
-  const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify(body),
+  const { data, latencyMs } = await request('https://api.anthropic.com/v1/messages', body, {
+    'Content-Type': 'application/json',
+    'x-api-key': apiKey,
+    'anthropic-version': '2023-06-01',
   });
-  const latencyMs = Math.round(performance.now() - start);
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Anthropic API error (${res.status}): ${text.slice(0, 300)}`);
-  }
-
-  const data = await res.json();
   const blocks = Array.isArray(data.content) ? data.content : [];
   const textOutput = blocks
     .filter((b) => b.type === 'text')
@@ -171,7 +145,7 @@ async function callAnthropic(model, item, apiKey, fetchImpl) {
   };
 }
 
-async function callGemini(model, item, apiKey, fetchImpl) {
+async function callGemini(model, item, apiKey, request) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const body = {
     contents: [{ role: 'user', parts: [{ text: item.prompt }] }],
@@ -183,23 +157,13 @@ async function callGemini(model, item, apiKey, fetchImpl) {
     body.generationConfig = { responseMimeType: 'application/json' };
   }
 
-  const start = performance.now();
-  const res = await fetchImpl(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify(body),
-  });
-  const latencyMs = Math.round(performance.now() - start);
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Gemini API error (${res.status}): ${text.slice(0, 300)}`);
+  if (Array.isArray(item.tools) && item.tools.length > 0) {
+    body.tools = item.tools;
   }
-
-  const data = await res.json();
+  const { data, latencyMs } = await request(url, body, {
+    'Content-Type': 'application/json',
+    'x-goog-api-key': apiKey,
+  });
   const parts = data.candidates?.[0]?.content?.parts ?? [];
   const textOutput = parts
     .filter((p) => typeof p.text === 'string')
@@ -229,6 +193,28 @@ export async function runLiveEvaluation(spec, prompts, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const apiKey = getApiKey(provider, options.env ?? process.env);
 
+  const timeoutMs = options.timeoutMs ?? 60_000;
+
+  async function request(url, body, headers) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const start = performance.now();
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method: 'POST', headers, body: JSON.stringify(body), signal, redirect: 'error',
+      });
+      if (response.ok) {
+        const data = await response.json();
+        return { data, latencyMs: Math.round(performance.now() - start) };
+      }
+      await response.body?.cancel();
+    } catch {
+      if (signal.aborted) throw new Error(`${provider} request timed out after ${timeoutMs} ms.`);
+      throw new Error(`${provider} request failed or returned invalid JSON.`);
+    }
+    throw new Error(`${provider} API error (HTTP ${response.status}).`);
+  }
+
   const callers = {
     openai: callOpenAI,
     anthropic: callAnthropic,
@@ -240,7 +226,7 @@ export async function runLiveEvaluation(spec, prompts, options = {}) {
   for (let i = 0; i < prompts.length; i += 1) {
     const item = prompts[i];
     const id = item.id ?? `prompt-${i + 1}`;
-    const response = await callProvider(model, item, apiKey, fetchImpl);
+    const response = await callProvider(model, item, apiKey, request);
     results.push({
       id,
       prompt: item.prompt,

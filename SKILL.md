@@ -7,6 +7,8 @@ description: Compare baseline vs. candidate LLM model outputs or JSONL traces to
 
 Use `driftdiff` whenever the user asks to evaluate a model upgrade, compare two LLM models on a prompt suite, audit model drift, or check for JSON/tool-calling/refusal regressions.
 
+Use `--redact` for shared reports and logs. Exit code 2 means the comparison failed. Check for empty traces, duplicate IDs or unmatched records before interpreting results.
+
 ## Commands
 
 - Quick demo:
@@ -15,7 +17,7 @@ Use `driftdiff` whenever the user asks to evaluate a model upgrade, compare two 
   ```
 - Compare two JSONL trace files with HTML artifact and CI exit code:
   ```bash
-  driftdiff --baseline <baseline.jsonl> --candidate <candidate.jsonl> --html report.html --fail-on-regression
+  driftdiff --baseline <baseline.jsonl> --candidate <candidate.jsonl> --redact --html report.html --fail-on-regression
   ```
 - Machine-readable JSON output for automated triage:
   ```bash
@@ -23,7 +25,7 @@ Use `driftdiff` whenever the user asks to evaluate a model upgrade, compare two 
   ```
 - Live comparison across OpenAI, Anthropic, or Gemini (requires matching API key env var):
   ```bash
-  driftdiff --prompts <prompts.jsonl> --baseline openai:gpt-4.1 --candidate openai:gpt-4.1-mini --html report.html
+  driftdiff --prompts <prompts.jsonl> --baseline openai:gpt-4.1 --candidate openai:gpt-4.1-mini --redact --html report.html
   ```
 
 ## How to interpret results

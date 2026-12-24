@@ -7,9 +7,11 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeReport } from '../src/metrics.mjs';
+import { computeReport, VERSION } from '../src/metrics.mjs';
 import { loadOrRun } from '../src/runner.mjs';
 import {
+  terminalText,
+  redactReport,
   formatTerminalReport,
   formatJsonReport,
   generateHtmlReport,
@@ -18,7 +20,6 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const PKG_ROOT = resolve(__dirname, '..');
-const VERSION = '0.1.0';
 
 function printHelp() {
   process.stdout.write(`
@@ -34,6 +35,8 @@ Options:
   --prompts <file.jsonl>    Prompt set JSONL (required for live provider:model runs)
   --monthly-requests <num>  Monthly traffic projection for cost delta (default: 100000)
   --html <path>             Write self-contained interactive HTML report to <path>
+  --redact                  Hide trace text and identifiers in all reports
+  --timeout-ms <ms>         Per live request timeout (default: 60000)
   --json                    Print machine-readable JSON report to stdout
   --fail-on-regression      Exit with code 1 if any major or breaking regression is found
   --demo                    Run built-in example upgrade comparison
@@ -75,6 +78,13 @@ function parseArgs(argv) {
       args.help = true;
     } else if (arg === '--version' || arg === '-v') {
       args.version = true;
+    } else if (arg === '--redact') {
+      args.redact = true;
+    } else if (arg === '--timeout-ms') {
+      args.timeoutMs = Number(argv[++i]);
+      if (!Number.isInteger(args.timeoutMs) || args.timeoutMs < 1 || args.timeoutMs > 2147483647) {
+        throw new Error('--timeout-ms requires an integer from 1 to 2147483647.');
+      }
     } else if (arg === '--json') {
       args.json = true;
     } else if (arg === '--fail-on-regression') {
@@ -131,22 +141,24 @@ async function main() {
   }
 
   const [baseResult, candResult] = await Promise.all([
-    loadOrRun(baselineSpec, args.prompts),
-    loadOrRun(candidateSpec, args.prompts),
+    loadOrRun(baselineSpec, args.prompts, { timeoutMs: args.timeoutMs }),
+    loadOrRun(candidateSpec, args.prompts, { timeoutMs: args.timeoutMs }),
   ]);
 
-  const report = computeReport(baseResult.records, candResult.records, {
+  const comparison = computeReport(baseResult.records, candResult.records, {
     baselineLabel: baseResult.label,
     candidateLabel: candResult.label,
     monthlyRequests: args.monthlyRequests,
   });
 
+  const report = args.redact ? redactReport(comparison) : comparison;
+
   if (args.html) {
     const htmlPath = resolve(process.cwd(), args.html);
     await mkdir(dirname(htmlPath), { recursive: true });
-    await writeFile(htmlPath, generateHtmlReport(report), 'utf8');
+    await writeFile(htmlPath, generateHtmlReport(report), { mode: 0o600 });
     if (!args.json) {
-      process.stderr.write(`HTML report written to ${args.html}\n`);
+      process.stderr.write(`HTML report written to ${terminalText(args.html)}\n`);
     }
   }
 
@@ -163,6 +175,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  process.stderr.write(`driftdiff error: ${err.message}\n`);
+  process.stderr.write(`driftdiff error: ${terminalText(err.message)}\n`);
   process.exit(2);
 });

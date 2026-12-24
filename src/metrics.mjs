@@ -1,3 +1,7 @@
+import { createRequire } from 'node:module';
+
+export const VERSION = createRequire(import.meta.url)('../package.json').version;
+
 /**
  * Core metric computation and regression diffing for driftdiff.
  * Zero external dependencies — pure Node 20+ ESM.
@@ -144,7 +148,7 @@ function hasPath(obj, keyPath) {
   const parts = String(keyPath).split('.');
   let cur = obj;
   for (const part of parts) {
-    if (cur === null || typeof cur !== 'object' || !(part in cur)) {
+    if (cur === null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) {
       return false;
     }
     cur = cur[part];
@@ -465,6 +469,21 @@ function diffMultiset(a, b) {
   return out;
 }
 
+function indexRecords(records, side) {
+  if (!records.length) throw new Error(`${side} trace is empty.`);
+  const byId = new Map();
+  for (const [index, record] of records.entries()) {
+    const { id } = record;
+    if (id == null) continue;
+    if (!(typeof id === 'string' && id.trim()) && !Number.isFinite(id)) {
+      throw new Error(`Invalid ${side} ID at record ${index + 1}.`);
+    }
+    if (byId.has(String(id))) throw new Error(`Duplicate ${side} ID at record ${index + 1}.`);
+    byId.set(String(id), record);
+  }
+  return byId;
+}
+
 /**
  * Align baseline and candidate records and produce the complete diff report.
  */
@@ -473,40 +492,19 @@ export function computeReport(baselineRecords, candidateRecords, options = {}) {
   const baselineLabel = options.baselineLabel ?? baselineRecords[0]?.model ?? 'baseline';
   const candidateLabel = options.candidateLabel ?? candidateRecords[0]?.model ?? 'candidate';
 
-  const candById = new Map();
-  const usedCandIndices = new Set();
+  const baseById = indexRecords(baselineRecords, 'baseline');
+  const candById = indexRecords(candidateRecords, 'candidate');
+  const keyed = baseById.size > 0 || candById.size > 0;
+  if (keyed && (baseById.size !== baselineRecords.length || candById.size !== candidateRecords.length)) {
+    throw new Error('Supply IDs on every record in both traces or omit all IDs for positional matching.');
+  }
 
-  candidateRecords.forEach((rec, idx) => {
-    if (rec.id !== undefined && rec.id !== null) {
-      candById.set(String(rec.id), { rec, idx });
-    }
-  });
-
-  const pairs = [];
-  const unmatchedBaseline = [];
-
-  baselineRecords.forEach((baseRec, idx) => {
-    let matched = null;
-    if (baseRec.id !== undefined && baseRec.id !== null && candById.has(String(baseRec.id))) {
-      matched = candById.get(String(baseRec.id));
-    } else if (!baseRec.id && candidateRecords[idx] && !usedCandIndices.has(idx)) {
-      matched = { rec: candidateRecords[idx], idx };
-    }
-
-    if (matched) {
-      usedCandIndices.add(matched.idx);
-      pairs.push(computePairDiff(baseRec, matched.rec));
-    } else {
-      unmatchedBaseline.push(baseRec.id ?? `index:${idx}`);
-    }
-  });
-
-  const unmatchedCandidate = [];
-  candidateRecords.forEach((candRec, idx) => {
-    if (!usedCandIndices.has(idx)) {
-      unmatchedCandidate.push(candRec.id ?? `index:${idx}`);
-    }
-  });
+  const matches = baselineRecords.map((rec, i) => keyed ? candById.get(String(rec.id)) : candidateRecords[i]);
+  const matched = matches.filter(Boolean).length;
+  if (matched !== baselineRecords.length || matched !== candidateRecords.length) {
+    throw new Error(`Incomplete comparison: ${baselineRecords.length - matched} unmatched baseline, ${candidateRecords.length - matched} unmatched candidate.`);
+  }
+  const pairs = baselineRecords.map((rec, i) => computePairDiff(rec, matches[i]));
 
   const baseCosts = pairs.map((p) => p.baseline.costUsd);
   const candCosts = pairs.map((p) => p.candidate.costUsd);
@@ -559,14 +557,14 @@ export function computeReport(baselineRecords, candidateRecords, options = {}) {
   return {
     meta: {
       tool: 'driftdiff',
-      version: '0.1.0',
+      version: VERSION,
       generatedAt: new Date().toISOString(),
       baselineLabel,
       candidateLabel,
       monthlyRequests,
       totalPairs: pairs.length,
-      unmatchedBaseline,
-      unmatchedCandidate,
+      unmatchedBaseline: [],
+      unmatchedCandidate: [],
     },
     summary: {
       cost: {

@@ -2,6 +2,34 @@
  * Terminal, JSON, and self-contained interactive HTML reporters for driftdiff.
  */
 
+export function terminalText(value) {
+  return String(value ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, ' ');
+}
+
+export function redactReport(report) {
+  const { meta, summary, pairs } = report;
+  const hidden = '[redacted]';
+  const mask = (names) => names.map(() => hidden);
+  const side = (record) => ({
+    ...record, model: hidden, output: hidden, inputTokens: Number(record.inputTokens),
+    toolCalls: mask(record.toolCalls), missingKeys: mask(record.missingKeys),
+  });
+  return {
+    meta: { ...meta, baselineLabel: 'baseline', candidateLabel: 'candidate', redacted: true },
+    summary,
+    pairs: pairs.map((pair, i) => ({
+      id: `pair-${i + 1}`, prompt: hidden, tags: [], severity: pair.severity,
+      reasons: mask(pair.reasons),
+      baseline: side(pair.baseline),
+      candidate: side(pair.candidate),
+      deltas: {
+        ...pair.deltas, toolAdded: mask(pair.deltas.toolAdded),
+        toolRemoved: mask(pair.deltas.toolRemoved), missingKeys: mask(pair.deltas.missingKeys),
+      },
+    })),
+  };
+}
+
 function makeColorizer(enabled) {
   const wrap = (code) => (str) => (enabled ? `\x1b[${code}m${str}\x1b[0m` : String(str));
   return {
@@ -31,7 +59,7 @@ function fmtSigned(value, suffix = '', decimals = 1) {
 }
 
 function truncate(str, max = 110) {
-  const clean = String(str ?? '').replace(/\s+/g, ' ').trim();
+  const clean = terminalText(str).replace(/\s+/g, ' ').trim();
   if (clean.length <= max) return clean;
   return `${clean.slice(0, max - 1)}…`;
 }
@@ -53,8 +81,8 @@ export function formatTerminalReport(report, options = {}) {
   lines.push('');
   lines.push(`${c.bold('driftdiff')} ${c.dim(`v${meta.version}`)} — LLM Model Upgrade Diff`);
   lines.push(`${c.dim('────────────────────────────────────────────────────────────────────')}`);
-  lines.push(`  ${c.red(`--- ${meta.baselineLabel}`)} ${c.dim(`(${meta.totalPairs} prompts)`)}`);
-  lines.push(`  ${c.green(`+++ ${meta.candidateLabel}`)} ${c.dim(`(proj. ${meta.monthlyRequests.toLocaleString()} req/mo)`)}`);
+  lines.push(`  ${c.red(`--- ${terminalText(meta.baselineLabel)}`)} ${c.dim(`(${meta.totalPairs} prompts)`)}`);
+  lines.push(`  ${c.green(`+++ ${terminalText(meta.candidateLabel)}`)} ${c.dim(`(proj. ${meta.monthlyRequests.toLocaleString()} req/mo)`)}`);
   lines.push(`${c.dim('────────────────────────────────────────────────────────────────────')}`);
   lines.push('');
 
@@ -156,12 +184,6 @@ export function formatTerminalReport(report, options = {}) {
       `${c.green(`${sc.none} clean`)}`
   );
 
-  if (meta.unmatchedBaseline.length > 0 || meta.unmatchedCandidate.length > 0) {
-    lines.push(
-      `  ${c.dim(`Unmatched: ${meta.unmatchedBaseline.length} baseline, ${meta.unmatchedCandidate.length} candidate`)}`
-    );
-  }
-
   const flagged = pairs.filter((p) => p.severity !== 'none');
   if (flagged.length > 0) {
     lines.push('');
@@ -177,7 +199,7 @@ export function formatTerminalReport(report, options = {}) {
             ? c.yellow('[MAJOR]')
             : c.cyan('[MINOR]');
       lines.push('');
-      lines.push(`  ${sevLabel} ${c.bold(String(pair.id))} ${c.dim('—')} ${pair.reasons.join('; ')}`);
+      lines.push(`  ${sevLabel} ${c.bold(terminalText(pair.id))} ${c.dim('—')} ${terminalText(pair.reasons.join('; '))}`);
       lines.push(`  ${c.dim(`prompt: ${truncate(pair.prompt, 92)}`)}`);
       lines.push(`  ${c.red(`- ${truncate(pair.baseline.output, 100)}`)}`);
       lines.push(`  ${c.green(`+ ${truncate(pair.candidate.output, 100)}`)}`);
@@ -185,7 +207,7 @@ export function formatTerminalReport(report, options = {}) {
         const added = pair.deltas.toolAdded.length ? `+${pair.deltas.toolAdded.join(', +')}` : '';
         const removed = pair.deltas.toolRemoved.length ? `-${pair.deltas.toolRemoved.join(', -')}` : '';
         const parts = [removed, added].filter(Boolean).join(' ');
-        lines.push(`  ${c.magenta(`  tools: ${parts}`)}`);
+        lines.push(`  ${c.magenta(`  tools: ${terminalText(parts)}`)}`);
       }
     }
   }
