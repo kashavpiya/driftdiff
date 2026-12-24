@@ -43,6 +43,16 @@ driftdiff v0.1.0 — LLM Model Upgrade Diff
 
 Valid JSON passed `JSON.parse()` — but downstream code reading `res.name` would break silently because the candidate wrapped the object in an array.
 
+### Second Live Check: `openai:gpt-5.4-mini` → `openai:gpt-5.4-nano`
+
+On the same 4-prompt suite, downgrading to `gpt-5.4-nano` passed cleanly across the board:
+
+- **Latency p50**: `1332ms → 1214.5ms` (**-8.8%**)
+- **Latency p95**: `2085.5ms → 1692.9ms` (**-18.8%**)
+- **Avg output tokens**: `11.5 → 12.5` (**+8.7%**)
+- **JSON validity**: `100% → 100%` (`0` broken, `0` key misses)
+- **Result**: `PASS` — `0` breaking · `0` major · `0` minor · `4` clean
+
 ---
 
 ## Why driftdiff?
