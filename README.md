@@ -211,6 +211,10 @@ npm test
 
 PRs welcome for additional provider adapters, JSON schema validators, and anonymized model-upgrade case studies.
 
+## Prior Art & Inspiration
+
+`driftdiff` is original, zero-dependency code written from scratch. Its UX is inspired by `git diff` and the recurring need for a fast, zero-config alternative to heavy LLM evaluation platforms whenever a new model snapshot drops.
+
 ## License
 
 MIT © 2026 [Kashav Piya](LICENSE)
