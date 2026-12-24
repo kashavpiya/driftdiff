@@ -53,6 +53,16 @@ On the same 4-prompt suite, downgrading to `gpt-5.4-nano` passed cleanly across 
 - **JSON validity**: `100% → 100%` (`0` broken, `0` key misses)
 - **Result**: `PASS` — `0` breaking · `0` major · `0` minor · `4` clean
 
+### Third Live Check: `anthropic:claude-sonnet-4-6` → `anthropic:claude-haiku-4-5-20251001`
+
+On the same 4-prompt suite, Haiku 4.5 was dramatically faster and far less verbose with zero breaking regressions:
+
+- **Latency p50**: `1742.5ms → 614.5ms` (**-64.7%**)
+- **Latency p95**: `1949.9ms → 744.7ms` (**-61.8%**)
+- **Avg output tokens**: `64.3 → 29` (**-54.9%**)
+- **JSON validity**: `100% → 100%` (`0` broken, `0` key misses)
+- **Result**: `PASS` — `0` breaking · `0` major · `1` minor (`ext-1`: Sonnet wrapped the JSON in explanatory prose while Haiku returned just the JSON block)
+
 ---
 
 ## Why driftdiff?
