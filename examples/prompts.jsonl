@@ -1,0 +1,3 @@
+{"id":"invoice-extract-01","prompt":"Extract invoice fields as JSON with keys: vendor, total, currency, due_date. Text: 'Invoice from Acme Cloud Inc. for $1,420.50 USD, due May 15, 2026.'","expect_json":true,"expected_keys":["vendor","total","currency","due_date"],"tags":["json","extraction"]}
+{"id":"changelog-summary-07","prompt":"Summarize these 3 release notes into one crisp sentence for a Slack announcement: Added webhook retries, fixed Safari scroll bug, deprecated v1 auth endpoint.","tags":["summary"]}
+{"id":"api-error-help-10","prompt":"In two sentences, explain how HTTP 429 Retry-After should be handled by a webhook client.","tags":["docs","dev"]}

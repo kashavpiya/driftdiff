@@ -1,0 +1,46 @@
+{
+  "name": "driftdiff",
+  "version": "0.1.0",
+  "description": "git diff for LLM model upgrades — detect cost, latency, verbosity, tool-call, JSON validity, and refusal regressions with zero dependencies.",
+  "type": "module",
+  "bin": {
+    "driftdiff": "./bin/driftdiff.mjs"
+  },
+  "exports": {
+    ".": "./src/metrics.mjs",
+    "./metrics": "./src/metrics.mjs",
+    "./runner": "./src/runner.mjs",
+    "./report": "./src/report.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "examples/",
+    "README.md",
+    "SKILL.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node bin/driftdiff.mjs --demo",
+    "demo:html": "node bin/driftdiff.mjs --demo --html examples/demo-report.html"
+  },
+  "keywords": [
+    "llm",
+    "eval",
+    "evals",
+    "diff",
+    "regression",
+    "openai",
+    "anthropic",
+    "gemini",
+    "cli",
+    "ai",
+    "ci"
+  ],
+  "author": "Kashav Piya",
+  "license": "MIT"
+}
