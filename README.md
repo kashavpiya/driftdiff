@@ -2,45 +2,85 @@
 
 **`git diff` for LLM model upgrades.**
 
-Zero-dependency Node 20+ CLI that compares a baseline model against a candidate model across your real prompts or recorded JSONL traces — flagging regressions in **cost**, **latency**, **verbosity**, **tool calling**, **JSON/schema compliance**, and **refusal/hedging drift** before you ship.
+[![CI](https://github.com/kashavpiya/driftdiff/actions/workflows/ci.yml/badge.svg)](https://github.com/kashavpiya/driftdiff/actions/workflows/ci.yml)
+[![Node 20+](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-blue)](package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+Zero-dependency Node 20+ CLI that compares a baseline model against a candidate model across your real prompts or recorded JSONL traces — catching silent regressions in **cost**, **latency**, **verbosity**, **tool calling**, **JSON/schema compliance**, and **refusal/hedging drift** before you ship.
 
 ```bash
-npx driftdiff --demo
+node bin/driftdiff.mjs --demo
 ```
+
+---
+
+## Real Catch: `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`
+
+On a 4-prompt live smoke test run with `driftdiff`, upgrading to `gemini-3.5-flash-lite` looked faster on paper — **31.8% lower p50 latency** — until `driftdiff` flagged a **breaking JSON shape change** and a **+59.6% verbosity jump**:
+
+```text
+driftdiff v0.1.0 — LLM Model Upgrade Diff
+────────────────────────────────────────────────────────────────────
+  --- gemini:gemini-3.1-flash-lite (4 prompts)
+  +++ gemini:gemini-3.5-flash-lite (proj. 100,000 req/mo)
+────────────────────────────────────────────────────────────────────
+
+  METRIC           BASELINE     CANDIDATE    DELTA
+  Latency p50      1553.5ms     1060ms       -494ms (-31.8%)
+  Latency p95      2426.4ms     2256.3ms     -170ms (-7%)
+  Avg output tok   11.8         18.8         +7 tok (+59.6%)
+  JSON validity    100%         100%         0 broken, 1 key miss
+  Avg similarity   1.00         0.81         lexical overlap
+
+   BREAKING   1 breaking · 1 major · 0 minor · 2 clean
+
+  [BREAKING] ext-1 — Missing required key(s): name, age
+  prompt: Extract JSON with keys name and age from: 'Maya is 29 years old.'
+  - { "name": "Maya", "age": 29 }
+  + [ { "name": "Maya", "age": 29 } ]
+```
+
+Valid JSON passed `JSON.parse()` — but downstream code reading `res.name` would break silently because the candidate wrapped the object in an array.
+
+---
 
 ## Why driftdiff?
 
-Every few weeks a new model ships promising lower cost or higher intelligence. Switching model IDs blindly can silently break JSON parsers, double output verbosity (erasing your token savings), trigger extra tool calls, or start refusing benign requests.
+Every few weeks a new model ships promising lower cost or higher intelligence. Switching model IDs blindly can silently break JSON parsers, inflate output verbosity (erasing token savings), trigger extra tool calls, or start refusing benign requests.
 
-`driftdiff` gives you one crisp command for every model-launch day:
+`driftdiff` gives you one crisp, reproducible command for every model-launch day:
 
 - **Cost delta** per 10k requests + monthly traffic projection (`--monthly-requests`)
 - **Latency delta** at p50 and p95
-- **Verbosity delta** in output tokens
+- **Verbosity delta** in average output tokens
 - **Tool-call drift** (added, dropped, and extra tool calls)
-- **JSON validity & expected-key compliance**
+- **JSON validity & expected-key compliance** (supports dot-paths)
 - **Refusal & hedging rate drift**
 - **Lexical similarity** and per-prompt severity (`none`, `minor`, `major`, `breaking`)
-- **Self-contained dark-theme HTML report** (`--html`) with filter pills and side-by-side diffs
+- **Self-contained interactive dark-theme HTML report** (`--html`) with severity filters and side-by-side diffs
 - **CI-ready** with `--fail-on-regression` and `--json`
+- **Agent-ready** companion [`SKILL.md`](SKILL.md) for coding agents
 
 Zero runtime dependencies. Pure Node 20+ ESM.
 
 ## Quickstart
 
-### 1. Try the built-in demo
+### 1. Try the built-in demo (no API key needed)
 
 ```bash
+git clone https://github.com/kashavpiya/driftdiff.git
+cd driftdiff
 node bin/driftdiff.mjs --demo --html examples/demo-report.html
 ```
 
-This compares realistic `gpt-4.1-2025-04-14` vs `gpt-4.1-mini-2025-04-14` traces containing a missing JSON key, extra tool calls, higher verbosity, and a false-positive refusal drift.
+Compares realistic `gpt-4.1-2025-04-14` vs `gpt-4.1-mini-2025-04-14` traces containing a missing JSON key, extra tool calls, higher verbosity, and a false-positive refusal drift.
 
 ### 2. Diff pre-recorded JSONL traces
 
 ```bash
-driftdiff \
-  --baseline traces/prod-gpt-4.1.jsonl \
+node bin/driftdiff.mjs \
+  --baseline traces/prod-baseline.jsonl \
   --candidate traces/staging-candidate.jsonl \
   --monthly-requests 500000 \
   --html report.html \
@@ -52,15 +92,13 @@ driftdiff \
 Uses native `fetch` — no SDKs required.
 
 ```bash
-export OPENAI_API_KEY="sk-..."
-driftdiff \
+export GEMINI_API_KEY="..."   # or OPENAI_API_KEY / ANTHROPIC_API_KEY
+node bin/driftdiff.mjs \
   --prompts examples/prompts.jsonl \
-  --baseline openai:gpt-4.1 \
-  --candidate openai:gpt-4.1-mini \
+  --baseline gemini:gemini-3.1-flash-lite \
+  --candidate gemini:gemini-3.5-flash-lite \
   --html live-diff.html
 ```
-
-Supported providers:
 
 | Provider | Spec format | Environment variable |
 | --- | --- | --- |
@@ -91,7 +129,7 @@ Each line is a JSON object:
 
 ## CI / GitHub Actions Workflow
 
-Gate model-bump PRs automatically:
+Gate model-bump PRs automatically with minimal permissions:
 
 ```yaml
 name: Model Upgrade Diff
@@ -101,17 +139,22 @@ on:
       - 'prompts/**'
       - 'traces/**'
 
+permissions:
+  contents: read
+
 jobs:
   driftdiff:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: "22"
       - name: Run driftdiff
         run: |
-          npx driftdiff \
+          node bin/driftdiff.mjs \
             --baseline traces/baseline.jsonl \
             --candidate traces/candidate.jsonl \
             --html driftdiff-report.html \
@@ -125,7 +168,7 @@ jobs:
 
 ## Recurring Model-Launch Workflow
 
-1. Keep a frozen `prompts.jsonl` of your 20–100 highest-value production prompts (JSON extraction, tool calls, RAG, edge cases).
+1. Freeze a `prompts.jsonl` of your 20–100 highest-value production prompts (JSON extraction, tool calls, RAG, edge cases).
 2. Snapshot your current production model once into `traces/baseline.jsonl`.
 3. Whenever a new model drops, run `driftdiff` against `traces/baseline.jsonl` to get an immediate cost/latency/regression diff and shareable HTML report.
 4. Only swap the model ID after reviewing any `breaking` or `major` items.
@@ -152,11 +195,21 @@ jobs:
 - `1` — Regression detected with `--fail-on-regression`
 - `2` — Runtime / CLI argument error
 
-## Development
+## Security Design
+
+- **Zero dependencies** — no third-party runtime supply chain.
+- **No shell execution** — zero `exec` / `execSync` / `eval` calls anywhere.
+- **XSS-safe HTML reports** — all prompts, model outputs, tool names, and diff snippets are entity-escaped before rendering.
+- **Validated model specs** — provider names are allow-listed and model identifiers are checked strictly.
+- **Header-based auth** — API keys are sent via HTTP headers (`Authorization` / `x-api-key` / `x-goog-api-key`), never in query URLs.
+
+## Contributing & Development
 
 ```bash
-node --test
+npm test
 ```
+
+PRs welcome for additional provider adapters, JSON schema validators, and anonymized model-upgrade case studies.
 
 ## License
 
